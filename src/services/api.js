@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 const API_BASE_URL = '/api';
-const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+// Repository ini khusus untuk preview UI: semua request API memakai fixture lokal.
+const DEMO_MODE = true;
 
 const demoMaterials = () => INITIAL_MOCK_DATA.materials.map((material) => ({
   ...material,
