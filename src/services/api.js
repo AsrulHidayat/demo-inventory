@@ -1,9 +1,68 @@
 import axios from 'axios';
 
 const API_BASE_URL = '/api';
+const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+
+const demoMaterials = () => INITIAL_MOCK_DATA.materials.map((material) => ({
+  ...material,
+  supplier: { id: material.supplierId, name: material.supplierName },
+  totalAssetValue: material.currentStock * material.price,
+}));
+const demoSuppliers = () => INITIAL_MOCK_DATA.suppliers.map((supplier) => ({
+  ...supplier,
+  categoriesList: ['Tepung', 'Dairy & Lemak', 'Minyak & Bumbu', 'Isian & Toping'],
+}));
+const getDemoMaterials = demoMaterials;
+const getDemoSuppliers = demoSuppliers;
+const demoTransactions = (kind) => demoMaterials().slice(0, 8).map((material, index) => ({
+  id: index + 1,
+  transactionCode: `${kind === 'in' ? 'IN' : 'OUT'}-2026-${String(index + 1).padStart(3, '0')}`,
+  materialId: material.id,
+  material,
+  supplier: demoSuppliers().find((supplier) => supplier.id === material.supplierId),
+  quantity: kind === 'in' ? 10 + index * 2 : 3 + index,
+  price: material.price,
+  totalPrice: material.price * (10 + index * 2),
+  productionPurpose: ['Produksi Kue Harian', 'Pesanan Pelanggan', 'Produksi Mingguan'][index % 3],
+  date: new Date(Date.now() - index * 86400000).toISOString(),
+  notes: kind === 'in' ? 'Restok bahan baku' : 'Pemakaian produksi',
+  user: { name: 'Admin Demo' },
+}));
+
+const demoAdapter = async (config) => {
+  const url = config.url || '';
+  const demoMaterials = getDemoMaterials();
+  const demoSuppliers = getDemoSuppliers();
+  let data = [];
+  if (url.includes('/forecast/calculate')) {
+    const periodN = Number(config.params?.periodN || 3);
+    const history = [42, 38, 46, 40, 44, 36];
+    const values = history.slice(-periodN);
+    const forecastResult = Number((values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(1));
+    const material = demoMaterials.find((item) => item.id === Number(config.params?.materialId)) || demoMaterials[0];
+    data = { forecastResult, suggestedOrder: Math.max(0, Math.ceil(forecastResult + material.minStock - material.currentStock)), calculationDetails: `(${values.join(' + ')}) / ${periodN} = ${forecastResult}`, lastNPeriods: values.map((value, index) => ({ label: `Minggu ke-${index + 1}`, value })), chartData: history.map((value, index) => ({ periode: `Minggu ${index + 1}`, pemakaianHistoris: value, forecast: index === history.length - 1 ? forecastResult : null })) };
+  } else if (url.includes('/notifications')) {
+    data = INITIAL_MOCK_DATA.notifications;
+  } else if (url.includes('/purchase-orders/restock-candidates')) {
+    data = demoMaterials.filter((item) => item.currentStock <= item.minStock).map((item) => ({ ...item, suggestedQty: Math.max(item.minStock * 2 - item.currentStock, 10) }));
+  } else if (url.includes('/purchase-orders')) {
+    data = [
+      { id: 1, poNumber: 'PO-2026-001', status: 'SENT', createdAt: new Date().toISOString(), supplier: demoSuppliers[0], notes: 'Mohon dikirim minggu ini', items: [{ id: 1, materialId: demoMaterials[0].id, material: demoMaterials[0], quantity: 25, price: demoMaterials[0].price }] },
+      { id: 2, poNumber: 'PO-2026-002', status: 'RECEIVED', createdAt: new Date(Date.now() - 86400000 * 3).toISOString(), supplier: demoSuppliers[1], notes: 'Pesanan diterima lengkap', items: [{ id: 2, materialId: demoMaterials[2].id, material: demoMaterials[2], quantity: 15, price: demoMaterials[2].price }] },
+    ];
+  } else if (url.includes('/transactions/in')) data = demoTransactions('in');
+  else if (url.includes('/transactions/out')) data = demoTransactions('out');
+  else if (url.includes('/reports/inventory')) data = demoMaterials;
+  else if (url.includes('/materials')) data = demoMaterials;
+  else if (url.includes('/suppliers')) data = demoSuppliers;
+  else if (url.includes('/forecast')) data = { chartUsage: [], topMaterialNames: demoMaterials.slice(0, 2).map((item) => item.name) };
+  else if (url.includes('/reports')) data = demoMaterials;
+  return { data: { success: true, data, message: 'Aksi simulasi demo berhasil.' }, status: 200, statusText: 'OK', headers: {}, config };
+};
 
 const api = axios.create({
   baseURL: API_BASE_URL,
+  ...(DEMO_MODE ? { adapter: demoAdapter } : {}),
   headers: {
     'Content-Type': 'application/json',
   },
